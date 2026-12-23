@@ -170,7 +170,7 @@ with tab_mom:
                         else "மைக் பட்டனை அழுத்திச் சொல்லவும் (Tap mic to record)"
                     )
                 )
-                mom_audio = st.audio_input(mic_label,, sample_rate=16000)
+                mom_audio = st.audio_input(mic_label, sample_rate=16000)
                 if mom_audio is not None:
                     student_bytes = mom_audio.getvalue()
                     student_mime = "audio/wav"
