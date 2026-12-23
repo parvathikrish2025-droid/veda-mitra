@@ -1,9 +1,11 @@
 import streamlit as st
 from google import genai
 from google.genai import types
+from pydantic import BaseModel, Field
 from pydub import AudioSegment
 from pydub.silence import split_on_silence
 import os
+import json
 
 st.set_page_config(page_title="Veda Mitra - Vedic Chanting Coach", page_icon="🕉️", layout="centered")
 
@@ -12,6 +14,15 @@ client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
 
 LESSONS_DIR = "lessons"
 os.makedirs(LESSONS_DIR, exist_ok=True)
+
+# Define structured schema for percentage scores + Tamil coaching
+class ChantingEvaluation(BaseModel):
+    overall_score: int = Field(description="Overall accuracy percentage from 0 to 100")
+    svara_score: int = Field(description="Pitch and intonation (Udātta, Anudātta, Svarita) accuracy from 0 to 100")
+    matra_score: int = Field(description="Vowel length (short vs long Mātrā) accuracy from 0 to 100")
+    pronunciation_score: int = Field(description="Consonant clarity (aspirated sounds, retroflex ḷa, visarga) accuracy from 0 to 100")
+    rhythm_score: int = Field(description="Pacing, speed, and pauses accuracy from 0 to 100")
+    tamil_feedback: str = Field(description="Warm, encouraging coaching feedback in simple Tamil addressing her as 'அம்மா'")
 
 tab_mom, tab_admin = st.tabs(["🙏 பயிற்சி (Practice)", "⚙️ பாடம் சேர்க்க (Add Lesson)"])
 
@@ -78,13 +89,14 @@ with tab_mom:
                         Audio 1 is her Guru's reference recording.
                         Audio 2 is her practice recording.
                         
-                        Compare Audio 2 against Audio 1 carefully for:
-                        1. Svara (pitch rises/drops - Udātta, Anudātta, Svarita)
-                        2. Vowel length (Mātrā - short vs long vowels)
-                        3. Consonant clarity (aspirated sounds, retroflex ḷa, visarga)
-                        4. Speed and pauses.
+                        Evaluate Audio 2 strictly against Audio 1 and assign realistic, encouraging percentage scores (0-100) for:
+                        1. overall_score: Overall chanting match.
+                        2. svara_score: Pitch rises/drops (Udātta, Anudātta, Svarita).
+                        3. matra_score: Vowel length (short vs long vowels).
+                        4. pronunciation_score: Consonant clarity (aspirated sounds, retroflex ḷa, visarga).
+                        5. rhythm_score: Speed, flow, and pauses.
                         
-                        Respond ONLY in simple, respectful, encouraging Tamil (addressing her respectfully as 'அம்மா').
+                        In 'tamil_feedback', write ONLY in simple, respectful, encouraging Tamil (addressing her as 'அம்மா').
                         First praise what she chanted well, then gently point out at most 2 specific words/syllables to improve (writing Sanskrit words in Tamil script so she can read easily).
                         Keep it short and clear.
                         """
@@ -95,10 +107,31 @@ with tab_mom:
                                 types.Part.from_bytes(data=teacher_bytes, mime_type="audio/mp3"),
                                 types.Part.from_bytes(data=student_bytes, mime_type=student_mime),
                                 prompt
-                            ]
+                            ],
+                            config=types.GenerateContentConfig(
+                                response_mime_type="application/json",
+                                response_schema=ChantingEvaluation,
+                            )
                         )
-                        st.success("பயிற்சி குறிப்புகள்:")
-                        st.markdown(response.text)
+                        
+                        result = json.loads(response.text)
+                        
+                        # --- DISPLAY PERCENTAGE SCORECARD ---
+                        st.divider()
+                        st.subheader(f"📊 மொத்த மதிப்பெண் (Overall): {result['overall_score']}%")
+                        st.progress(result['overall_score'] / 100)
+                        
+                        col1, col2 = st.columns(2)
+                        with col1:
+                            st.metric("🎵 ஸ்வரம் (Pitch / Svara)", f"{result['svara_score']}%")
+                            st.metric("🗣️ உச்சரிப்பு (Pronunciation)", f"{result['pronunciation_score']}%")
+                        with col2:
+                            st.metric("⏱️ மாத்திரை (Vowel Length)", f"{result['matra_score']}%")
+                            st.metric("🌊 தாளம் / வேகம் (Rhythm)", f"{result['rhythm_score']}%")
+                        
+                        st.divider()
+                        st.success("💡 பயிற்சி குறிப்புகள் (Coaching Notes):")
+                        st.markdown(result["tamil_feedback"])
 
 # --- TAB 2: ADMIN TAB (SPLIT TEACHER'S LONG AUDIO) ---
 with tab_admin:
