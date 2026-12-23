@@ -5,16 +5,17 @@ from pydub import AudioSegment
 from pydub.silence import split_on_silence
 import os
 
-st.set_page_config(page_title="Veda Practice Coach", page_icon="🕉️", layout="centered")
+st.set_page_config(page_title="Veda Mitra - Vedic Chanting Coach", page_icon="🕉️", layout="centered")
 
 # Initialize Gemini Client using Streamlit Secrets
 client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+
 LESSONS_DIR = "lessons"
 os.makedirs(LESSONS_DIR, exist_ok=True)
 
 tab_mom, tab_admin = st.tabs(["🙏 பயிற்சி (Practice)", "⚙️ பாடம் சேர்க்க (Add Lesson)"])
 
-# --- TAB 1: YOUR MOTHER'S INTERFACE ---
+# --- TAB 1: PRACTICE INTERFACE (FOR MOM / YOU) ---
 with tab_mom:
     st.header("🕉️ வேத பாராயணப் பயிற்சி")
     
@@ -33,39 +34,73 @@ with tab_mom:
             st.subheader("1. ஆசிரியரின் குரலைக் கேளுங்கள்")
             st.audio(ref_audio_path)
             
-            st.subheader("2. உங்கள் குரலைப் பதிவு செய்யுங்கள்")
-            mom_audio = st.audio_input("மைக் பட்டனை அழுத்திச் சொல்லவும்")
-            
-            if mom_audio is not None:
+            st.subheader("2. உங்கள் குரலைப் பதிவு செய்யுங்கள் அல்லது பதிவேற்றவும்")
+            input_method = st.radio(
+                "முறையைத் தேர்ந்தெடுக்கவும் (Choose method):",
+                ["🎙️ நேரடியாகப் பதிவு செய் (Record Live)", "📁 ஆடியோ கோப்பைப் பதிவேற்று (Upload Audio File)"],
+                horizontal=True
+            )
+
+            student_bytes = None
+            student_mime = "audio/wav"
+
+            if input_method == "🎙️ நேரடியாகப் பதிவு செய் (Record Live)":
+                mom_audio = st.audio_input("மைக் பட்டனை அழுத்திச் சொல்லவும்")
+                if mom_audio is not None:
+                    student_bytes = mom_audio.getvalue()
+                    student_mime = "audio/wav"
+            else:
+                uploaded_practice = st.file_uploader(
+                    "உங்கள் பயிற்சி ஆடியோவைத் தேர்ந்தெடுக்கவும் (WhatsApp .ogg, .m4a, .mp3, .wav)",
+                    type=["ogg", "m4a", "mp3", "wav"],
+                    key="student_upload"
+                )
+                if uploaded_practice is not None:
+                    st.audio(uploaded_practice)
+                    student_bytes = uploaded_practice.getvalue()
+                    ext = uploaded_practice.name.split(".")[-1].lower()
+                    mime_map = {
+                        "mp3": "audio/mp3",
+                        "wav": "audio/wav",
+                        "ogg": "audio/ogg",
+                        "m4a": "audio/mp4"
+                    }
+                    student_mime = mime_map.get(ext, "audio/mp3")
+
+            if student_bytes is not None:
                 if st.button("✅ சரிபார்க்கவும் (Check My Chanting)", type="primary", use_container_width=True):
                     with st.spinner("ஆசிரியரின் குரலுடன் ஒப்பிடுகிறது..."):
                         with open(ref_audio_path, "rb") as f:
                             teacher_bytes = f.read()
-                        mom_bytes = mom_audio.getvalue()
                         
-                        # Paste your exact working prompt from AI Studio here
                         prompt = """
                         You are a warm, respectful Vedic chanting coach helping a Tamil-speaking mother practice.
                         Audio 1 is her Guru's reference recording.
                         Audio 2 is her practice recording.
                         
-                        Compare Audio 2 against Audio 1 carefully for Svara (pitch rises/drops), vowel length (Matra), consonant clarity, and pauses.
+                        Compare Audio 2 against Audio 1 carefully for:
+                        1. Svara (pitch rises/drops - Udātta, Anudātta, Svarita)
+                        2. Vowel length (Mātrā - short vs long vowels)
+                        3. Consonant clarity (aspirated sounds, retroflex ḷa, visarga)
+                        4. Speed and pauses.
+                        
                         Respond ONLY in simple, respectful, encouraging Tamil (addressing her respectfully as 'அம்மா').
-                        First praise what she chanted well, then gently point out at most 2 specific words/syllables to improve (writing Sanskrit words in Tamil script).
+                        First praise what she chanted well, then gently point out at most 2 specific words/syllables to improve (writing Sanskrit words in Tamil script so she can read easily).
+                        Keep it short and clear.
                         """
                         
                         response = client.models.generate_content(
                             model="gemini-3.5-flash-lite",
                             contents=[
                                 types.Part.from_bytes(data=teacher_bytes, mime_type="audio/mp3"),
-                                types.Part.from_bytes(data=mom_bytes, mime_type="audio/wav"),
+                                types.Part.from_bytes(data=student_bytes, mime_type=student_mime),
                                 prompt
                             ]
                         )
                         st.success("பயிற்சி குறிப்புகள்:")
                         st.markdown(response.text)
 
-# --- TAB 2: YOUR ADMIN TAB (SPLIT LONG AUDIO) ---
+# --- TAB 2: ADMIN TAB (SPLIT TEACHER'S LONG AUDIO) ---
 with tab_admin:
     st.subheader("Upload Teacher's Long Audio")
     lesson_name = st.text_input("Lesson Name (e.g., 01_Rudram_Anuvakam_1)")
@@ -87,7 +122,7 @@ with tab_admin:
             
             count = 0
             for chunk in chunks:
-                if len(chunk) > 2000:  # Skip clips shorter than 2 seconds
+                if len(chunk) > 2000:  # Ignore clips shorter than 2 seconds
                     count += 1
                     chunk.export(os.path.join(save_folder, f"Line_{count:02d}.mp3"), format="mp3")
             
