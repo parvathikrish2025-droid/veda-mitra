@@ -2,9 +2,14 @@ import streamlit as st
 
 st.title("Microphone test")
 
+st.write("Streamlit version:", st.__version__)
+
+
+sample_rate=None
+
 audio = st.audio_input(
     "Tap the microphone and record",
-    sample_rate=16000,
+    sample_rate=sample_rate,
     key="mic_test",
 )
 
